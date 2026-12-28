@@ -268,6 +268,8 @@ jobs:
           # System V IPC for PostgreSQL
           echo "CONFIG_SYSVIPC=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_POSIX_MQUEUE=y" >> ./common/arch/arm64/configs/gki_defconfig
+          # SUSFS patch leaves unused var/label on 5.10.226 -> disable -Werror
+          echo "# CONFIG_WERROR is not set" >> ./common/arch/arm64/configs/gki_defconfig
           # Remove check_defconfig
           sed -i 's/check_defconfig//' ./common/build.config.gki
 
