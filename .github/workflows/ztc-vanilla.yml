@@ -51,6 +51,22 @@ jobs:
           sed -i 's/check_defconfig//' build.config.gki
           tail -n 4 arch/arm64/configs/gki_defconfig
 
+      - name: Move SYSVIPC fields to end of task_struct (keep vendor offsets)
+        run: |
+          cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
+          python3 - <<'PY'
+          p = 'common/include/linux/sched.h'
+          s = open(p).read()
+          old = "#ifdef CONFIG_SYSVIPC\n\tstruct sysv_sem\t\t\tsysvsem;\n\tstruct sysv_shm\t\t\tsysvshm;\n#endif\n"
+          assert old in s, 'SYSVIPC block not found'
+          s = s.replace(old, '', 1)
+          anchor = "\tstruct thread_struct\t\tthread;\n"
+          assert anchor in s, 'thread anchor not found'
+          s = s.replace(anchor, anchor + "\n#ifdef CONFIG_SYSVIPC\n\tstruct sysv_sem\t\t\tsysvsem;\n\tstruct sysv_shm\t\t\tsysvshm;\n#endif\n", 1)
+          open(p, 'w').write(s)
+          print('sched.h patched: sysvsem/sysvshm moved to end of task_struct')
+          PY
+
       - name: Build
         run: |
           cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
