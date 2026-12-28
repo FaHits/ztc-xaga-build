@@ -52,6 +52,13 @@ jobs:
           grep -E 'SYSVIPC|POSIX_MQUEUE|KSU|SUBLEVEL' arch/arm64/configs/gki_defconfig | head -12
           head -4 Makefile
 
+      - name: BBG setup (baseband-guard required by this branch)
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
+          wget -O- https://github.com/vc-teahouse/Baseband-guard/raw/main/setup.sh | bash
+          echo "CONFIG_BBG=y" >> common/arch/arm64/configs/gki_defconfig
+
       - name: Build
         run: |
           cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
