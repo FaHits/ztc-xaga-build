@@ -1,0 +1,83 @@
+name: ZTC Vanilla Build (5.10.226 + SYSVIPC)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space
+        uses: AdityaGarg8/remove-unwanted-software@v5
+        with:
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+          remove-large-packages: 'true'
+          remove-swapfile: 'false'
+          remove-cached-tools: 'false'
+          verbose: 'true'
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git curl zip unzip bison flex libssl-dev libelf-dev bc cpio lz4 zstd rsync dwarves python3 ccache build-essential
+
+      - name: Init repo and ztc source
+        run: |
+          set -e
+          mkdir -p "$GITHUB_WORKSPACE/work/android12-5.10-lts"
+          cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > repo
+          chmod +x repo
+          ./repo init --depth=1 -u https://android.googlesource.com/kernel/manifest -b common-android12-5.10-lts
+          sed -i '/name="kernel\/common"/d' .repo/manifests/default.xml
+          ./repo --trace sync -c -j$(nproc --all)
+          rm -rf common
+          git clone -b android12-5.10-2024-11 --depth=1 https://github.com/ztc1997/android_gki_kernel_5.10_common.git common
+          curl -LSs "https://github.com/zzh20188/ZTC-Kenel-Build/releases/download/clang/clang-r563880.tar.gz" -o clang-r563880.tar.gz
+          mkdir -p prebuilts-master/clang/host/linux-x86/clang-r563880
+          tar -xzf clang-r563880.tar.gz -C prebuilts-master/clang/host/linux-x86/clang-r563880
+          cd common
+          sed -i 's|^CLANG_PREBUILT_BIN=.*|CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/clang-r563880/bin|' build.config.common
+          echo "CONFIG_SYSVIPC=y" >> arch/arm64/configs/gki_defconfig
+          echo "CONFIG_POSIX_MQUEUE=y" >> arch/arm64/configs/gki_defconfig
+          sed -i 's/check_defconfig//' build.config.gki
+          tail -n 4 arch/arm64/configs/gki_defconfig
+
+      - name: Build
+        run: |
+          cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
+          LTO=thin BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=clang
+          echo "== dist =="
+          ls -la out/android12-5.10/dist/ | head -20
+
+      - name: Package AnyKernel3
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/work/android12-5.10-lts"
+          DIST=out/android12-5.10/dist
+          strings "$DIST/Image" | grep -m1 'Linux version'
+          git clone -b gki-2.0 --depth=1 https://github.com/WildPlusKernel/AnyKernel3.git ak3
+          if [ -f "$DIST/Image.gz" ]; then
+            cp "$DIST/Image.gz" ak3/Image.gz
+          else
+            gzip -n -9 -c "$DIST/Image" > ak3/Image.gz
+          fi
+          ls -la ak3/Image.gz
+          cd ak3
+          zip -r -9 ../ZTC-vanilla-5.10.226-AnyKernel3.zip .
+          ls -la ../ZTC-vanilla-5.10.226-AnyKernel3.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZTC-vanilla-5.10.226-AnyKernel3
+          path: work/android12-5.10-lts/ZTC-vanilla-5.10.226-AnyKernel3.zip
+          if-no-files-found: error
